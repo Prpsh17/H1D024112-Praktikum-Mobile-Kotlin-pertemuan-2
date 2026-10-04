@@ -54,10 +54,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.navigation.NavController
+import androidx.compose.runtime.collectAsState
+import coil.compose.AsyncImage
 import com.pemmob.jualan.R
-import com.pemmob.jualan.data.dummy.DummyData
+//import com.pemmob.jualan.data.dummy.DummyData
 import com.pemmob.jualan.data.model.Category
 import com.pemmob.jualan.data.model.Product
+import com.pemmob.jualan.util.JualanConstants.BASE_URL
+import com.pemmob.jualan.ui.viewmodel.ProductUiState
+import com.pemmob.jualan.ui.viewmodel.ProductViewModel
 import kotlinx.coroutines.delay
 
 @Composable
@@ -71,10 +76,14 @@ fun ProductItemCard(product: Product, onClick: () -> Unit) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            val imageRes = R.drawable.dummy_product
+            val imageModel: Any = if (product.img == "dummy_product") {
+                R.drawable.dummy_product
+            } else {
+                "${BASE_URL}img/${product.img}"
+            }
 
-            Image(
-                painter = painterResource(id = imageRes),
+            AsyncImage(
+                model = imageModel,
                 contentDescription = product.name,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -139,49 +148,63 @@ fun CategoryItem(category: Category, isSelected: Boolean, onClick: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DaftarProdukScreen(navController: NavController? = null) {
-    var selectedCategoryId by rememberSaveable { mutableStateOf(value = DummyData.categories.firstOrNull()?.id) }
-    var searchQuery by rememberSaveable { mutableStateOf(value = "") }
-    var isLoading by remember { mutableStateOf(value = false) }
-    var filteredProducts by remember { mutableStateOf(value = emptyList<Product>()) }
+fun DaftarProdukScreen(navController: NavController? = null, viewModel: ProductViewModel) {
+    val uiState by viewModel.uiState.collectAsState()
+    var selectedCategoryId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
-    LaunchedEffect(key1 = selectedCategoryId, key2 = searchQuery) {
-        isLoading = true
-        delay(timeMillis = 1000) // Simulasi delay internet
-
-        val filteredByCategory = if (selectedCategoryId != null) {
-            DummyData.products.filter { it.category_id == selectedCategoryId }
-        } else {
-            DummyData.products
+    when (val state = uiState) {
+        is ProductUiState.Loading -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
         }
-
-        filteredProducts = if (searchQuery.isBlank()) {
-            filteredByCategory
-        } else {
-            filteredByCategory.filter { it.name.contains(other = searchQuery, ignoreCase = true) }
+        is ProductUiState.Error -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Error: ${state.message}", color = MaterialTheme.colorScheme.error)
+            }
         }
+        is ProductUiState.Success -> {
+            val categories = state.categories
+            val products = state.products
 
-        isLoading = false
+            val filteredByCategory = if (selectedCategoryId != null) {
+                products.filter { it.category_id == selectedCategoryId }
+            } else {
+                products
+            }
+
+            val filteredProducts = if (searchQuery.isBlank()) {
+                filteredByCategory
+            } else {
+                filteredByCategory.filter { it.name.contains(searchQuery, ignoreCase = true) }
+            }
+
+            StatelessDaftarProduct(
+                categories = categories,
+                selectedCategoryId = selectedCategoryId,
+                onCategorySelected = { categoryId ->
+                    selectedCategoryId = if (selectedCategoryId == categoryId) null else categoryId
+                },
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                isLoading = false,
+                products = filteredProducts,
+                onProductClick = { product ->
+                    navController?.navigate(route = "detail/${product.id}")
+                },
+                onContactUsClick = {
+                    navController?.navigate(route = "hubungi_kami")
+                }
+            )
+        }
     }
+}
 
-
-    StatelessDaftarProduct(
-        categories = DummyData.categories,
-        selectedCategoryId = selectedCategoryId,
-        onCategorySelected = { selectedCategoryId = it },
-        searchQuery = searchQuery,
-        onSearchQueryChange = { searchQuery = it },
-        isLoading = isLoading,
-        products = filteredProducts,
-        onProductClick = { product ->
-            navController?.navigate(route = "detail/${product.id}")
-        },
-        onContactUsClick = {
-            navController?.navigate(route = "hubungi_kami")
-        }
-    )
+@Composable
+fun DaftarProductScreen(navController: NavController? = null, viewModel: ProductViewModel) {
+    DaftarProdukScreen(navController = navController, viewModel = viewModel)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -310,42 +333,42 @@ fun StatelessDaftarProduct(
         }
     }
 }
-@Preview(showBackground = true, showSystemUi = true)
-@Composable
-fun PreviewDaftarProdukScreen() {
-    // Kita panggil yang Stateless agar mudah dipreview dengan data statis/dummy
-    StatelessDaftarProduct(
-        categories = DummyData.categories,
-        selectedCategoryId = DummyData.categories.firstOrNull()?.id,
-        onCategorySelected = {},
-        searchQuery = "",
-        onSearchQueryChange = {},
-        isLoading = false,
-        products = DummyData.products,
-        onProductClick = {},
-        onContactUsClick = {}
-    )
-}
-
-// (Opsional) Jika kamu juga ingin mempertahankan preview untuk masing-masing item
-@Preview(showBackground = true)
-@Composable
-fun PreviewProduct() {
-    if (DummyData.products.isNotEmpty()) {
-        ProductItemCard(product = DummyData.products[0], onClick = {})
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun PreviewCategoryItem() {
-    if (DummyData.categories.isNotEmpty()) {
-        Box(modifier = Modifier.padding(16.dp)) {
-            CategoryItem(
-                category = DummyData.categories[0],
-                isSelected = true,
-                onClick = {}
-            )
-        }
-    }
-}
+//@Preview(showBackground = true, showSystemUi = true)
+//@Composable
+//fun PreviewDaftarProdukScreen() {
+//    // Kita panggil yang Stateless agar mudah dipreview dengan data statis/dummy
+//    StatelessDaftarProduct(
+//        categories = DummyData.categories,
+//        selectedCategoryId = DummyData.categories.firstOrNull()?.id,
+//        onCategorySelected = {},
+//        searchQuery = "",
+//        onSearchQueryChange = {},
+//        isLoading = false,
+//        products = DummyData.products,
+//        onProductClick = {},
+//        onContactUsClick = {}
+//    )
+//}
+//
+//// (Opsional) Jika kamu juga ingin mempertahankan preview untuk masing-masing item
+//@Preview(showBackground = true)
+//@Composable
+//fun PreviewProduct() {
+//    if (DummyData.products.isNotEmpty()) {
+//        ProductItemCard(product = DummyData.products[0], onClick = {})
+//    }
+//}
+//
+//@Preview(showBackground = true)
+//@Composable
+//fun PreviewCategoryItem() {
+//    if (DummyData.categories.isNotEmpty()) {
+//        Box(modifier = Modifier.padding(16.dp)) {
+//            CategoryItem(
+//                category = DummyData.categories[0],
+//                isSelected = true,
+//                onClick = {}
+//            )
+//        }
+//    }
+//}
